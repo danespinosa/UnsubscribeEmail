@@ -88,6 +88,29 @@ dotnet run
 
 5. After authentication, click "View Unsubscribe Links" to start processing your emails
 
+## Shallow Health API
+
+`GET /healthz` is anonymous and read-only. On the application's HTTPS URL it
+returns HTTP `200` with content type `text/plain` and the exact body `OK`.
+Existing HTTP-to-HTTPS redirection remains in effect; probes should use HTTPS
+(or the correctly forwarded HTTPS scheme behind a trusted reverse proxy).
+
+This is an application-alive check only. It does not read or modify mail, make
+external calls, expose configuration, or verify Microsoft Graph, sign-in,
+credentials, background processing, or the AI model.
+
+Pre-deployment routing checks run with:
+
+```powershell
+dotnet test UnsubscribeEmail.Tests\UnsubscribeEmail.Tests.csproj --configuration Release --filter FullyQualifiedName~HealthEndpointTests
+```
+
+The Mail release workflow also runs these tests as part of its full test suite.
+A post-deployment gate must call `/healthz` on the deployed Mail URL and require
+both HTTP `200` and the exact body `OK`, rather than accepting the HTML home page
+or a login redirect. The Mail revision selected for deployment must include this
+endpoint; local test success does not establish deployed readiness.
+
 ## How It Works
 
 1. **Authentication**: Sign in with your Microsoft account using OAuth

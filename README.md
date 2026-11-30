@@ -174,6 +174,15 @@ The application will start at `https://localhost:7074` (or the configured port).
 
 ## Usage
 
+### Shallow Health API
+
+Anonymous `GET /healthz` on the Mail HTTPS URL returns HTTP `200`, `text/plain`,
+and the exact body `OK`. It confirms only that the application can serve a request,
+not mail access, authentication, or dependency readiness. See
+[the health contract and focused test command](UnsubscribeEmail/README.md#shallow-health-api).
+Release probes must use a deployed revision containing this endpoint and reject
+HTML responses or login redirects.
+
 ### Unsubscribe Links Page
 
 1. **Navigate to the app** in your browser

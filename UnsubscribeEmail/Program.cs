@@ -83,6 +83,8 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/healthz", () => Results.Text("OK", "text/plain"))
+   .AllowAnonymous();
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
@@ -91,3 +93,5 @@ app.MapHub<UnsubscribeProgressHub>("/unsubscribeProgressHub");
 app.MapHub<EmailManagementHub>("/emailManagementHub");
 
 app.Run();
+
+public partial class Program { }
