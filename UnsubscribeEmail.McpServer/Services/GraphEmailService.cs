@@ -135,6 +135,23 @@ public class GraphEmailService
             .ToList();
     }
 
+    public async Task<EmailMessage> GetEmailByIdAsync(
+        string messageId,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateIdentifier(messageId, nameof(messageId));
+        var httpClient = _authService.CreateAuthenticatedHttpClient();
+        var url = BuildMessageUrl(messageId) +
+            "?$select=id,subject,body,from,toRecipients,receivedDateTime,isRead";
+
+        using var response = await httpClient.GetAsync(url, cancellationToken);
+        await EnsureGraphSuccessAsync(response);
+
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+        using var document = JsonDocument.Parse(content);
+        return ParseEmailMessage(document.RootElement, includeBody: true);
+    }
+
     public async Task<EmailSearchPage> SearchEmailsPageAsync(
         string? senderEmail,
         string? senderDomain,

@@ -13,6 +13,87 @@ namespace UnsubscribeEmail.Tests;
 public sealed class ConsumerReliabilityTests
 {
     [Fact]
+    public async Task GetEmailContentById_ReadsExactOlderMessageWithoutChangingMailboxState()
+    {
+        const string messageId = "A-_/_+==%2F";
+        var handler = new ReliabilityGraphHandler();
+        handler.EnqueueMessagePage(CreateMessage(
+            messageId, "sender@example.com", "Your receipt", "2026-01-30T17:14:10Z"));
+        var (authService, graphService) = CreateServices(handler);
+
+        var result = await GetEmailContentTool.GetEmailContentById(
+            authService.Object, graphService, messageId);
+
+        var json = JsonSerializer.Deserialize<JsonElement>(result);
+        Assert.Equal("success", json.GetProperty("status").GetString());
+        Assert.Equal(messageId, json.GetProperty("messageId").GetString());
+        Assert.Equal("Your receipt", json.GetProperty("subject").GetString());
+        Assert.Equal("<p>Your receipt</p>", json.GetProperty("htmlBody").GetString());
+        Assert.Equal("sender@example.com", json.GetProperty("senderEmail").GetString());
+        Assert.Equal("Sender", json.GetProperty("senderName").GetString());
+        Assert.Equal("me@example.com", json.GetProperty("recipientEmail").GetString());
+        Assert.Equal("2026-01-30 17:14:10", json.GetProperty("receivedDateTime").GetString());
+        Assert.False(json.GetProperty("isRead").GetBoolean());
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal(
+            $"/v1.0/me/messages/{Uri.EscapeDataString(messageId)}",
+            request.RequestUri!.AbsolutePath);
+        Assert.Contains("$select=id,subject,body,from,toRecipients,receivedDateTime,isRead", request.RequestUri.Query);
+        AssertImmutableIdPreference(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetEmailContentById_RejectsEmptyIdsBeforeRequestingGraph(string messageId)
+    {
+        var handler = new ReliabilityGraphHandler();
+        var (authService, graphService) = CreateServices(handler);
+
+        var result = await GetEmailContentTool.GetEmailContentById(
+            authService.Object, graphService, messageId);
+
+        var json = JsonSerializer.Deserialize<JsonElement>(result);
+        Assert.Equal("error", json.GetProperty("status").GetString());
+        Assert.Contains("messageId is required.", json.GetProperty("message").GetString());
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task GetEmailContentById_RequiresAuthentication()
+    {
+        var handler = new ReliabilityGraphHandler();
+        var (authService, graphService) = CreateServices(handler);
+        authService.SetupGet(service => service.IsAuthenticated).Returns(false);
+
+        var result = await GetEmailContentTool.GetEmailContentById(
+            authService.Object, graphService, "message-id");
+
+        var json = JsonSerializer.Deserialize<JsonElement>(result);
+        Assert.Equal("error", json.GetProperty("status").GetString());
+        Assert.Contains("Not authenticated", json.GetProperty("message").GetString());
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task GetEmailContentById_SurfacesGraphNotFoundErrors()
+    {
+        var handler = new ReliabilityGraphHandler();
+        handler.EnqueueMessageResponse(JsonResponse(
+            HttpStatusCode.NotFound, GraphErrorJson("ErrorItemNotFound", "Message no longer exists")));
+        var (authService, graphService) = CreateServices(handler);
+
+        var result = await GetEmailContentTool.GetEmailContentById(
+            authService.Object, graphService, "missing-message");
+
+        var json = JsonSerializer.Deserialize<JsonElement>(result);
+        Assert.Equal("error", json.GetProperty("status").GetString());
+        Assert.Contains("ErrorItemNotFound", json.GetProperty("message").GetString());
+        Assert.Contains("Message no longer exists", json.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public void AuthenticatedGraphClientsPreferImmutableMessageIds()
     {
         var authService = new Mock<AuthService>(Mock.Of<ILogger<AuthService>>())
@@ -770,6 +851,13 @@ internal sealed class ReliabilityGraphHandler : HttpMessageHandler
         {
             Interlocked.Increment(ref _attachmentListRequestCount);
             return await HandleAttachmentListRequestAsync(cancellationToken);
+        }
+
+        if (path.Contains("/me/messages/", StringComparison.Ordinal) && request.Method == HttpMethod.Get)
+        {
+            return _messageResponses.TryDequeue(out var messageResponse)
+                ? messageResponse
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
         return new HttpResponseMessage(HttpStatusCode.NotFound);

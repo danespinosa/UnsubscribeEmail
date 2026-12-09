@@ -10,6 +10,52 @@ public class GetEmailContentTool
 {
     private static readonly JsonSerializerOptions DefaultJsonSerializerOptions = new() { WriteIndented = false };
 
+    [McpServerTool(Name = "get_email_content_by_id"), Description(
+        "Get the full HTML body and metadata of one email using its exact Graph message ID. " +
+        "Use messageId from search_emails, get_email_content, or mark_emails_as_read, " +
+        "or sampleMessageId from read_emails. Works for older messages without the sender tool's " +
+        "10-message limit. Does not mark the message as read or change mailbox state. " +
+        "You must be logged in first (call 'login' tool).")]
+    public static async Task<string> GetEmailContentById(
+        AuthService authService,
+        GraphEmailService graphService,
+        [Description("The exact Graph message ID. Do not shorten, normalize, or reconstruct it.")] string messageId)
+    {
+        try
+        {
+            if (!authService.IsAuthenticated)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    status = "error",
+                    message = "Not authenticated. Call the 'login' tool first."
+                }, DefaultJsonSerializerOptions);
+            }
+
+            var email = await graphService.GetEmailByIdAsync(messageId);
+            return JsonSerializer.Serialize(new
+            {
+                status = "success",
+                messageId = email.Id,
+                subject = email.Subject,
+                senderEmail = email.SenderEmail,
+                senderName = email.SenderName,
+                recipientEmail = email.RecipientEmail,
+                receivedDateTime = email.ReceivedDateTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                isRead = email.IsRead,
+                htmlBody = email.Body
+            }, DefaultJsonSerializerOptions);
+        }
+        catch (Exception ex)
+        {
+            return JsonSerializer.Serialize(new
+            {
+                status = "error",
+                message = ex.Message
+            }, DefaultJsonSerializerOptions);
+        }
+    }
+
     [McpServerTool(Name = "get_email_content"), Description(
         "Get the full HTML body content of emails from a specific sender. " +
         "Use this to inspect email content for unsubscribe links when the sample " +
